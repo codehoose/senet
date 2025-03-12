@@ -45,14 +45,6 @@ public class GameManager : MonoBehaviour
         diceManager.ShowRollButton(CurrentPlayerColour);
     }
 
-    void Update()
-    {
-        //if (Input.GetKeyDown(KeyCode.Space) && currentBlock != null)
-        //{
-        //    StartCoroutine(MoveDancer());
-        //}
-    }
-
     private SelectionMode IsSelectionValid(Transform t)
     {
         if (GameStateDisallowsSelection() || (gameState == GameState.FirstMove && t.name != "Square 9"))
@@ -66,7 +58,7 @@ public class GameManager : MonoBehaviour
 
         if (currentBlock != null)
         {
-            var index = int.Parse(currentBlock.name.Substring("Square ".Length));
+            var index = currentBlock.BlockIndex();
             var newSquareName = $"Square {index + diceManager.LastRoll}";
             var targetBlock = grid.Blocks.FirstOrDefault(block => block.name == newSquareName);
 
@@ -91,9 +83,26 @@ public class GameManager : MonoBehaviour
 
     private bool IsValidMove(Transform start, Transform end)
     {
-        var dancerCurrent = GetDancerAt(start, currentPlayer.ToString());
-        var dancerTarget = GetDancerAt(end, currentPlayer.ToString());
-        if (dancerCurrent == dancerTarget) return false;
+        // Start and end positions can't be the same dancer
+        var dancerName = currentPlayer.ToString();
+        if (start.HasDancer(dancerName) && end.HasDancer(dancerName)) return false;
+
+        // Can't jump over two dancers of the same colour
+        var oppositeDancer = currentPlayer == Player.Blue ? "Red" : "Blue";
+        var sIndex = start.BlockIndex();
+        var eIndex = end.BlockIndex() + 1;
+
+        var lastDancerIsOpposite = false;
+        for (int i = sIndex + 1; i <= eIndex; i++)
+        {
+            var hasDancer = grid.Blocks[i].HasDancer(oppositeDancer);
+            if (lastDancerIsOpposite && hasDancer)
+            {
+                return false;
+            }
+
+            lastDancerIsOpposite = hasDancer;
+        }
 
         return true;
     }
@@ -101,7 +110,7 @@ public class GameManager : MonoBehaviour
     private IEnumerator MoveDancer(Action postMoveAction)
     {
         gameState = GameState.MoveDancer;
-        var index = int.Parse(currentBlock.name.Substring("Square ".Length));
+        var index = currentBlock.BlockIndex();
         var dancer = currentBlock.Find(currentPlayer.ToString());
         var startBlock = currentBlock;
         
@@ -129,14 +138,6 @@ public class GameManager : MonoBehaviour
         selectionManager.ClearSelection();
         postMoveAction?.Invoke();
     }
-
-    private string GetDancerAt(Transform t, string dancerName)
-    {
-        var transform = t.Find(dancerName);
-        if (transform == null) return "";
-        return transform.name;
-    }
-
 
     private void ChooseNextState()
     {
@@ -170,5 +171,4 @@ public class GameManager : MonoBehaviour
     {
         StartCoroutine(MoveDancer(ChooseNextState));
     }
-
 }
