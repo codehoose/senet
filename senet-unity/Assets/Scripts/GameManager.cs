@@ -107,34 +107,58 @@ public class GameManager : MonoBehaviour
         return true;
     }
 
-    private IEnumerator MoveDancer(Action postMoveAction)
+    private IEnumerator DancerJumpSquare(Vector3 startPos, Vector3 targetPos, Transform dancer)
+    {
+        var time = 0f;
+        while (time < 1f)
+        {
+            var pos = Vector3.Lerp(startPos, targetPos, time);
+            dancer.transform.position = pos + Vector3.up * bounceAnimation.Evaluate(time);
+            time += Time.deltaTime / 0.25f;
+            yield return null;
+        }
+    }
+
+    private IEnumerator DancerAnimation(Transform dancer, int blockIndex)
+    {
+        var newSquareName = $"Square {blockIndex}";
+        var targetBlock = grid.Blocks.FirstOrDefault(block => block.name == newSquareName);
+
+        var startPos = dancer.position;
+        var targetPos = targetBlock.position + new Vector3(0, dancerHeightOffGround, 0);
+
+        yield return DancerJumpSquare(startPos, targetPos, dancer);
+
+        dancer.position = targetBlock.position + new Vector3(0, dancerHeightOffGround, 0);
+        dancer.SetParent(targetBlock);
+    }
+
+    private IEnumerator MoveAndSwapDancers(Action postMoveAction)
     {
         gameState = GameState.MoveDancer;
         var index = currentBlock.BlockIndex();
         var dancer = currentBlock.Find(currentPlayer.ToString());
         var startBlock = currentBlock;
-        
-        for (int i = 1; i <= dancerMoveCount; i++)
+
+        var willSwap = grid.Blocks
+                           .FirstOrDefault(block => block.name == $"Square {index + dancerMoveCount}")
+                           .IsOccupied(out var otherDancer);
+
+        int targetIndex = index + dancerMoveCount;
+
+        for (int i = index; i < targetIndex; i++)
         {
-            var newSquareName = $"Square {index + i}";
-            var targetBlock = grid.Blocks.FirstOrDefault(block => block.name == newSquareName);
-
-            var startPos = dancer.transform.position;
-            var targetPos = targetBlock.position + new Vector3(0, dancerHeightOffGround, 0);
-
-            var time = 0f;
-            while (time < 1f)
-            {
-                var pos = Vector3.Lerp(startPos, targetPos, time);
-                dancer.transform.position = pos + Vector3.up * bounceAnimation.Evaluate(time);
-                time += Time.deltaTime / 0.25f;
-                yield return null;
-            }
-
-            dancer.transform.position = targetBlock.position + new Vector3(0, dancerHeightOffGround, 0);
-            dancer.transform.SetParent(targetBlock);
-            startBlock = targetBlock;
+            yield return DancerAnimation(dancer, i + 1);
         }
+
+        if (willSwap)
+        {
+            for (int i = index + dancerMoveCount; i >= index; i--)
+            {
+                yield return DancerAnimation(otherDancer, i);
+            }
+        }
+
         selectionManager.ClearSelection();
         postMoveAction?.Invoke();
     }
@@ -169,6 +193,6 @@ public class GameManager : MonoBehaviour
 
     private void SelectionManager_BlockSelected(object sender, EventArgs e)
     {
-        StartCoroutine(MoveDancer(ChooseNextState));
+        StartCoroutine(MoveAndSwapDancers(ChooseNextState));
     }
 }
