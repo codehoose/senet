@@ -5,4 +5,5 @@
     MoveDancer,
     SelectDancer,
     RollDice,
+    CannotMove
 }

@@ -5,11 +5,15 @@ using UnityEngine;
 
 public class GameManager : MonoBehaviour
 {
+    private const int HouseOfLifeSquare = 14;
+    private const int HouseOfWaterSquare = 26;
+
     [SerializeField] private SelectionManager selectionManager;
     [SerializeField] private BoardGrid grid;
     [SerializeField] private AnimationCurve bounceAnimation;
     [SerializeField] private DiceManager diceManager;
     [SerializeField] private GameObject targetCursor;
+    [SerializeField] private CannotMoveDialog cannotMoveDialog;
 
     [Header("Target cursor selection colours")]
     [SerializeField] private Color goodSelection;
@@ -36,6 +40,13 @@ public class GameManager : MonoBehaviour
         dancerMoveCount = 4;
         selectionManager.IsSelectionValid = IsSelectionValid;
 
+        cannotMoveDialog.onOkClicked.AddListener(() =>
+        {
+            cannotMoveDialog.gameObject.SetActive(false);
+            gameState = GameState.RollDice;
+            currentPlayer = currentPlayer == Player.Blue ? Player.Red : Player.Blue;
+        });
+
         while (!grid.Ready)
         {
             yield return null;
@@ -59,15 +70,31 @@ public class GameManager : MonoBehaviour
         if (currentBlock != null)
         {
             var index = currentBlock.BlockIndex();
-            var newSquareName = $"Square {index + diceManager.LastRoll}";
+            var targetIndex = index + diceManager.LastRoll;
+            var newSquareName = $"Square {targetIndex}";
             var targetBlock = grid.Blocks.FirstOrDefault(block => block.name == newSquareName);
 
+            // If it's exactly 31 squares, then position it to the right, if it's more, then set it to the current
+            // cursor position otherwise set the target cursor position normally.
+
+            var targetCursorPosition = Vector3.zero;
+            if (targetIndex >= 30)
+            {
+                targetCursorPosition = grid.Blocks[29].position + Vector3.right;
+            }
+            else if (targetBlock)
+            {
+                targetCursorPosition = targetBlock.transform.position;
+            }
+
+            targetCursorPosition += Vector3.up * 0.2f;
+
             targetCursor.transform.localPosition = Vector3.zero;
-            targetCursor.transform.position = targetBlock.transform.position + Vector3.up * 0.2f;
+            targetCursor.transform.position = targetCursorPosition;
             targetCursor.transform.SetParent(transform);
             targetCursor.SetActive(found);
-            
-            if (IsValidMove(currentBlock, targetBlock))
+
+            if (targetIndex == 30 || IsValidMove(currentBlock, targetBlock))
             {
                 targetCursor.GetComponentInChildren<MeshRenderer>().material.color = goodSelection;
             }
@@ -83,6 +110,12 @@ public class GameManager : MonoBehaviour
 
     private bool IsValidMove(Transform start, Transform end)
     {
+        if (!end)
+        {
+            // This is the end game -- the player can move onto the next level - Heaven!
+            return true;
+        }
+
         // Start and end positions can't be the same dancer
         var dancerName = currentPlayer.ToString();
         if (start.HasDancer(dancerName) && end.HasDancer(dancerName)) return false;
@@ -90,7 +123,7 @@ public class GameManager : MonoBehaviour
         // Can't jump over two dancers of the same colour
         var oppositeDancer = currentPlayer == Player.Blue ? "Red" : "Blue";
         var sIndex = start.BlockIndex();
-        var eIndex = end.BlockIndex() + 1;
+        var eIndex = Mathf.Clamp(end.BlockIndex() + 1, 0, grid.Blocks.Count - 1);
 
         var lastDancerIsOpposite = false;
         for (int i = sIndex + 1; i <= eIndex; i++)
@@ -103,6 +136,16 @@ public class GameManager : MonoBehaviour
 
             lastDancerIsOpposite = hasDancer;
         }
+
+        // Special Squares
+        // • Square 15 is the 'House of Life'.This is a safe square; a piece cannot be swapped off it.
+        if (end.HasDancer(oppositeDancer) && end.BlockIndex() == HouseOfLifeSquare)
+        {
+            return false;
+        }
+
+        // • Pieces can leave the board from Squares 26('House of Happiness'}, Square 28 (three ba-birds), Square 29 (two men), and Square 30 ('House of Ra-Horakhty') if the correct number of spaces is thrown.These are all safe squares.
+        // NOT GOING TO IMPLEMENT• You must land on Square 26, the 'House of Happiness' in order to progress further. This is a safe square.
 
         return true;
     }
@@ -123,13 +166,22 @@ public class GameManager : MonoBehaviour
     {
         var newSquareName = $"Square {blockIndex}";
         var targetBlock = grid.Blocks.FirstOrDefault(block => block.name == newSquareName);
+        var targetPos = Vector3.zero;
+        if (!targetBlock)
+        {
+            targetPos = grid.Blocks[29].transform.position;
+        }
+        else
+        {
+            targetPos = targetBlock.transform.position;
+        }
 
         var startPos = dancer.position;
-        var targetPos = targetBlock.position + new Vector3(0, dancerHeightOffGround, 0);
+        targetPos += new Vector3(0, dancerHeightOffGround, 0);
 
         yield return DancerJumpSquare(startPos, targetPos, dancer);
 
-        dancer.position = targetBlock.position + new Vector3(0, dancerHeightOffGround, 0);
+        dancer.position = targetPos + new Vector3(0, dancerHeightOffGround, 0);
         dancer.SetParent(targetBlock);
     }
 
@@ -140,9 +192,10 @@ public class GameManager : MonoBehaviour
         var dancer = currentBlock.Find(currentPlayer.ToString());
         var startBlock = currentBlock;
 
-        var willSwap = grid.Blocks
+        Transform otherDancer = null;
+        var willSwap = index + dancerMoveCount < 30 && grid.Blocks
                            .FirstOrDefault(block => block.name == $"Square {index + dancerMoveCount}")
-                           .IsOccupied(out var otherDancer);
+                           .IsOccupied(out otherDancer);
 
         int targetIndex = index + dancerMoveCount;
 
@@ -156,6 +209,25 @@ public class GameManager : MonoBehaviour
             for (int i = index + dancerMoveCount; i >= index; i--)
             {
                 yield return DancerAnimation(otherDancer, i);
+            }
+        }
+
+        // Square 27 is the 'House of Water'.Landing on this square sends the piece back to Square 15,
+        // the 'House of Life'. If it's occupied then move it back to the first available slot
+        if (targetIndex == HouseOfWaterSquare)
+        {
+            int newTargetIndex = HouseOfWaterSquare;
+            var block = grid.Blocks[newTargetIndex];
+            var otherDancerName = (currentPlayer == Player.Red ? Player.Blue : Player.Red).ToString();
+            while (block.HasDancer(currentPlayer.ToString()) || block.HasDancer(otherDancerName))
+            {
+                newTargetIndex--;
+                block = grid.Blocks[newTargetIndex];
+            }
+
+            for (int i = targetIndex; i >= HouseOfLifeSquare; i--)
+            {
+                yield return DancerAnimation(dancer, i);
             }
         }
 
@@ -188,7 +260,30 @@ public class GameManager : MonoBehaviour
     private void Dice_Rolled(object sender, EventArgs e)
     {
         dancerMoveCount = diceManager.LastRoll;
-        gameState = GameState.SelectDancer;
+
+        // Let's determine if the player can move, and if they can't, throw up the can't move dialog
+        //var allDancers = grid.Blocks.Where(b => b.HasDancer(currentPlayer.ToString()));
+        //int validMoves = 0;
+        //foreach (var dancer in allDancers)
+        //{
+        //    if (IsSelectionValid(dancer) == SelectionMode.Valid)
+        //    {
+        //        validMoves++;
+        //    }
+        //}
+
+        //if (validMoves == 0)
+        //{
+        //    cannotMoveDialog.SetDancer(currentPlayer == Player.Blue ? 0 : 1);
+        //    cannotMoveDialog.gameObject.SetActive(true);
+        //    gameState = GameState.CannotMove;
+        //}
+        //else
+        //{
+        //    gameState = GameState.SelectDancer;
+        //}
+
+        gameState = gameState == GameState.FirstMove ? GameState.FirstMove : GameState.SelectDancer;
     }
 
     private void SelectionManager_BlockSelected(object sender, EventArgs e)

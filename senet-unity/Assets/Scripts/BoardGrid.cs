@@ -4,6 +4,16 @@ using UnityEngine;
 
 public class BoardGrid : MonoBehaviour
 {
+    Dictionary<int, BoardIcon.BoardIconType> icons = new Dictionary<int, BoardIcon.BoardIconType>()
+            {
+                {14,BoardIcon.BoardIconType.Ankh },
+                {25,BoardIcon.BoardIconType.HouseOfBeauty },
+                {26,BoardIcon.BoardIconType.Waves },
+                {27,BoardIcon.BoardIconType.Three},
+                {28,BoardIcon.BoardIconType.Two },
+                {29,BoardIcon.BoardIconType.One },
+            };
+
     [SerializeField] private GameObject startBlock;
     [SerializeField] private GameObject endBlock;
     [SerializeField] private GameObject straightBlock;
@@ -14,6 +24,7 @@ public class BoardGrid : MonoBehaviour
 
     [SerializeField] private GameObject redPawn;
     [SerializeField] private GameObject bluePawn;
+    [SerializeField] private BoardIcon boardIcon;
 
     [SerializeField] bool spawnPawns;
 
@@ -58,6 +69,13 @@ public class BoardGrid : MonoBehaviour
                 SpawnPawn(go.transform, isRed, name);
                 isRed = !isRed;
             }
+
+            if (icons.ContainsKey(i))
+            {
+                var icon = Instantiate(boardIcon, go.transform.position, Quaternion.identity);
+                icon.SetIcon(icons[i]);
+            }
+
             yield return new WaitForSeconds(0.1f);
         }
 
